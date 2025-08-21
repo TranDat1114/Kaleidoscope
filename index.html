@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Kaleidoscope</title>
+    <style>
+        :root {
+            color-scheme: dark light;
+            --panel-bg: rgba(30,30,40,.85);
+            --panel-border: rgba(255,255,255,.12);
+            --accent: #ff6584;
+            --accent-hover: #ff4a6f;
+            --grid-color: rgba(255,255,255,0.06);
+        }
+        * { box-sizing: border-box; }
+        html,body { margin:0; padding:0; height:100%; overflow:hidden; font-family: system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,sans-serif; }
+        canvas { display:block; width:100vw; height:100vh; cursor: crosshair; background:#111; }
+        #uiToggle { position:fixed; top:.75rem; left:.75rem; z-index:20; background:var(--panel-bg); border:1px solid var(--panel-border); color:#fff; padding:.45rem .75rem; border-radius:6px; font-size:.9rem; display:flex; gap:.5rem; align-items:center; backdrop-filter: blur(8px); cursor:pointer; }
+        #uiToggle:hover { border-color: var(--accent); color: var(--accent); }
+        #panel {overflow-x: hidden; position:fixed; top:3.2rem; left:.75rem; width:300px; max-height:70vh; overflow-y:auto; padding:.85rem .95rem 1.1rem; background:var(--panel-bg); border:1px solid var(--panel-border); border-radius:10px; backdrop-filter: blur(14px) saturate(1.2); color:#eee; font-size:.8rem; line-height:1.25rem; z-index:19; box-shadow:0 4px 22px -6px #0009; transition: transform .35s cubic-bezier(.4,.18,.2,1), opacity .3s; }
+        #panel.collapsed { transform:translateY(-8px) scale(.96); opacity:0; pointer-events:none; }
+        #panel h1 { font-size:1.05rem; margin:.1rem 0 .75rem; font-weight:600; letter-spacing:.5px; }
+        fieldset { border:1px solid var(--panel-border); border-radius:8px; margin:0 0 .9rem; padding:.55rem .6rem .7rem; }
+        fieldset:last-child { margin-bottom:0; }
+        legend { padding:0 .45rem; font-weight:600; letter-spacing:.5px; }
+        label { display:flex; align-items:center; justify-content:space-between; gap:.5rem; margin:.45rem 0; }
+        label span { flex:1 1 auto; }
+        input[type=range] { width:120px; }
+        input[type=color] { width:42px; height:28px; padding:0; border:1px solid var(--panel-border); background:#0000; border-radius:4px; cursor:pointer; }
+        button.action { width:100%; margin-top:.35rem; background:var(--accent); color:#fff; font-weight:600; letter-spacing:.5px; border: none; padding:.55rem .8rem; border-radius:6px; cursor:pointer; font-size:.75rem; }
+        button.action:hover { background:var(--accent-hover); }
+    #layerList button { text-align:left; font-size:.65rem; padding:.35rem .55rem; background:#333a; border:1px solid var(--panel-border); color:#fff; border-radius:4px; cursor:pointer; }
+    #layerList button.active { background:var(--accent); }
+        .inline { display:inline-block; }
+        #footerNote { font-size:.65rem; opacity:.55; margin-top:.85rem; text-align:center; }
+        #guideCanvas { position:absolute; inset:0; pointer-events:none; mix-blend-mode: plus-lighter; }
+        #panel::-webkit-scrollbar { width:10px; }
+        #panel::-webkit-scrollbar-track { background: #0000; }
+        #panel::-webkit-scrollbar-thumb { background: #4448; border-radius:20px; border:2px solid #0000; }
+        #panel::-webkit-scrollbar-thumb:hover { background: #555c; }
+        @media (max-width: 700px) {
+            #panel { width: min(86vw, 320px); max-height: 62vh; }
+            input[type=range] { width: 100px; }
+        }
+    </style>
+</head>
+<body>
+    <button id="uiToggle" title="Show / Hide Settings">⚙️ Settings</button>
+    <div id="panel" class="collapsed" aria-hidden="true">
+        <h1>Kaleidoscope</h1>
+        <fieldset>
+            <legend>Brush</legend>
+            <label><span>Color</span><input id="color" type="color" value="#ff6584" /></label>
+            <label><span>Size <output id="brushSizeOut">4</output></span><input id="brushSize" type="range" min="1" max="80" value="4" /></label>
+            <label><span>Smoothing <output id="smoothOut">0.35</output></span><input id="smoothing" type="range" min="0" max="0.95" step="0.01" value="0.35" /></label>
+            <label title="Draw at higher quality using supersampling (may be slower)"><span>Perfect Brush</span><input id="perfect" type="checkbox" /></label>
+            <!-- Isometric Snap removed -->
+        </fieldset>
+        <fieldset>
+            <legend>Symmetry (Layer)</legend>
+            <label><span>Slices (n) <output id="symOut">12</output></span><input id="symmetry" type="range" min="2" max="72" value="12" /></label>
+        </fieldset>
+        <fieldset>
+            <legend>Layers</legend>
+            <div style="display:flex; flex-direction:column; gap:.4rem;">
+                <div id="layerList" style="display:flex; flex-direction:column; gap:.3rem; max-height:140px; overflow:auto;"></div>
+                <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:.35rem;">
+                    <button type="button" class="action" style="padding:.4rem .3rem; font-size:.6rem;" id="addLayerBtn">Add</button>
+                    <button type="button" class="action" style="padding:.4rem .3rem; font-size:.6rem; background:#444;" id="layerUpBtn">Up</button>
+                    <button type="button" class="action" style="padding:.4rem .3rem; font-size:.6rem; background:#444;" id="layerDownBtn">Down</button>
+                </div>
+                <div style="display:grid; grid-template-columns:repeat(2,1fr); gap:.35rem;">
+                    <button type="button" class="action" style="padding:.4rem .3rem; font-size:.6rem; background:#444;" id="delLayerBtn">Delete</button>
+                    <button type="button" class="action" style="padding:.4rem .3rem; font-size:.6rem; background:#444;" id="toggleLayerBtn">Hide/Show</button>
+                </div>
+            </div>
+        </fieldset>
+        <fieldset>
+            <legend>Utilities</legend>
+            <label><span>Debug logs</span><input id="debugLog" type="checkbox" /></label>
+            <button class="action" id="undoBtn">Undo (Ctrl+Z)</button>
+            <button class="action" id="redoBtn">Redo (Ctrl+Y)</button>
+            <button class="action" id="clearBtn">Clear Layer (C)</button>
+            <button class="action" id="saveBtn">Save PNG</button>
+            <button class="action" id="exportSvgBtn">Export SVG</button>
+        </fieldset>
+        <!-- <div id="footerNote">Drag / touch to draw. Resize aware. Theta = 30° base wedge.</div> -->
+    </div>
+    <canvas id="kCanvas"></canvas>
+    <canvas id="guideCanvas"></canvas>
+    <script>
+    (function(){
+        // Elements
+        const canvas = document.getElementById('kCanvas');
+        const guideCanvas = document.getElementById('guideCanvas');
+        const ctx = canvas.getContext('2d');
+        const gctx = guideCanvas.getContext('2d');
+        const uiToggle = document.getElementById('uiToggle');
+        const panel = document.getElementById('panel');
+        const colorEl = document.getElementById('color');
+        const brushSizeEl = document.getElementById('brushSize');
+        const brushSizeOut = document.getElementById('brushSizeOut');
+        const smoothingEl = document.getElementById('smoothing');
+        const smoothOut = document.getElementById('smoothOut');
+        const perfectEl = document.getElementById('perfect');
+        const symmetryEl = document.getElementById('symmetry');
+        const symOut = document.getElementById('symOut');
+    const clearBtn = document.getElementById('clearBtn');
+    const saveBtn = document.getElementById('saveBtn');
+    const exportSvgBtn = document.getElementById('exportSvgBtn');
+    const undoBtn = document.getElementById('undoBtn');
+    const redoBtn = document.getElementById('redoBtn');
+    const addLayerBtn = document.getElementById('addLayerBtn');
+    const delLayerBtn = document.getElementById('delLayerBtn');
+    const toggleLayerBtn = document.getElementById('toggleLayerBtn');
+    const layerUpBtn = document.getElementById('layerUpBtn');
+    const layerDownBtn = document.getElementById('layerDownBtn');
+    const layerListEl = document.getElementById('layerList');
+    const debugEl = document.getElementById('debugLog');
+
+        // State
+    // Layers and history
+    let layers = []; // [{id,name,visible,strokes:[{points,color,size,perfect}]}]
+    let activeLayerIndex = 0;
+    let layerIdCounter = 1;
+    const undoStack = []; // store snapshots
+    const redoStack = [];
+        let drawing = false;
+        let currentStroke = null;
+        let lastPoint = null; // smoothed
+        let dpr = window.devicePixelRatio || 1;
+        let center = { x: 0, y: 0 };
+    let needsRedraw = false;
+    let rafId = null;
+
+        // Settings (getters for dynamic re-render)  
+        const settings = {
+            get symmetry(){ const l = layers[activeLayerIndex]; return (l && typeof l.sym === 'number') ? l.sym : parseInt(symmetryEl.value,10); },
+            get color(){ return colorEl.value; },
+            get size(){ return parseFloat(brushSizeEl.value); },
+            get smoothing(){ return parseFloat(smoothingEl.value); },
+            get perfect(){ return perfectEl.checked; }
+        };
+
+        // UI interactions
+        uiToggle.addEventListener('click',()=>{
+            panel.classList.toggle('collapsed');
+            const hidden = panel.classList.contains('collapsed');
+            panel.setAttribute('aria-hidden', hidden);
+            uiToggle.textContent = hidden ? '⚙️ Settings' : '❌ Close';
+        });
+
+        brushSizeEl.addEventListener('input', ()=>{ brushSizeOut.textContent = brushSizeEl.value; scheduleRedraw(); });
+        smoothingEl.addEventListener('input', ()=>{ smoothOut.textContent = (+smoothingEl.value).toFixed(2); scheduleRedraw(); });
+    symmetryEl.addEventListener('input', ()=>{ const v = parseInt(symmetryEl.value,10); symOut.textContent = v; if(layers[activeLayerIndex]) layers[activeLayerIndex].sym = v; scheduleRedraw(); drawGuides(); renderLayerList(); });
+        colorEl.addEventListener('input', ()=>{});
+        perfectEl.addEventListener('change', ()=>{ scheduleRedraw(); });
+
+        clearBtn.addEventListener('click', clearActiveLayer);
+        saveBtn.addEventListener('click', savePNG);
+        exportSvgBtn.addEventListener('click', exportSVG);
+        undoBtn.addEventListener('click', undo);
+        redoBtn.addEventListener('click', redo);
+        window.addEventListener('keydown', e=>{ 
+            if(e.key==='c' || e.key==='C'){ clearActiveLayer(); }
+            if((e.ctrlKey||e.metaKey) && !e.shiftKey && e.key.toLowerCase()==='z'){ e.preventDefault(); undo(); }
+            if(((e.ctrlKey||e.metaKey)&& e.key.toLowerCase()==='y') || ((e.ctrlKey||e.metaKey)&& e.shiftKey && e.key.toLowerCase()==='z')){ e.preventDefault(); redo(); }
+        });
+
+        function clearActiveLayer(){ const layer = layers[activeLayerIndex]; if(!layer) return; if(layer.strokes.length===0) return; pushHistory(); layer.strokes = []; scheduleRedraw(); }
+        function savePNG(){
+            const a = document.createElement('a');
+            a.download = `kaleidoscope-${Date.now()}.png`;
+            a.href = canvas.toDataURL('image/png');
+            a.click();
+        }
+
+        // Resize handling
+    function resize(){
+            dpr = window.devicePixelRatio || 1;
+            const w = window.innerWidth; const h = window.innerHeight;
+            canvas.width = w * dpr; canvas.height = h * dpr; canvas.style.width = w+'px'; canvas.style.height = h+'px';
+            guideCanvas.width = canvas.width; guideCanvas.height = canvas.height; guideCanvas.style.width = w+'px'; guideCanvas.style.height = h+'px';
+            ctx.setTransform(1,0,0,1,0,0); ctx.scale(dpr,dpr);
+            gctx.setTransform(1,0,0,1,0,0); gctx.scale(dpr,dpr);
+            center.x = w/2; center.y = h/2;
+            drawGuides();
+            scheduleRedraw();
+        }
+        window.addEventListener('resize', resize, { passive:true });
+        resize();
+
+        // Drawing
+        function pointerDown(e){
+            const p = getPos(e); drawing = true; ensureLayer(); pushHistory(); const layer = layers[activeLayerIndex]; currentStroke = { points: [p], color: settings.color, size: settings.size, perfect: settings.perfect }; lastPoint = {...p}; layer.strokes.push(currentStroke); if(debugEl && debugEl.checked){ console.log('[Kaleido] pointerDown', p, 'layerIndex', activeLayerIndex, 'layerStrokes', layer.strokes.length); try{ console.log('[Kaleido] canvas size (cssPx):', canvas.width/dpr, canvas.height/dpr, 'devicePixelRatio', dpr); console.log('[Kaleido] ctx transform:', ctx.getTransform()); ctx.save(); ctx.fillStyle = '#f00'; ctx.fillRect(p.x-4, p.y-4, 8, 8); ctx.restore(); }catch(err){ console.warn('debug draw error', err); } }
+            scheduleRedraw(); e.preventDefault();
+        }
+        function pointerMove(e){
+            if(!drawing) return; const raw = getPos(e);
+            let p = raw;
+            // no snapping; use raw pointer positions
+            currentStroke.points.push(p);
+            if(debugEl && debugEl.checked) console.log('[Kaleido] pointerMove', p, 'pts', currentStroke.points.length);
+            scheduleRedraw(); e.preventDefault();
+        }
+        function pointerUp(e){ if(!drawing) return; drawing=false; if(debugEl && debugEl.checked) console.log('[Kaleido] pointerUp', currentStroke? currentStroke.points.length:0); lastPoint=null; scheduleRedraw(); e && e.preventDefault(); }
+        function getPos(e){
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.touches? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches? e.touches[0].clientY : e.clientY;
+            return { x: clientX - rect.left, y: clientY - rect.top };
+        }
+        canvas.addEventListener('pointerdown', pointerDown);
+        canvas.addEventListener('pointermove', pointerMove);
+        window.addEventListener('pointerup', pointerUp);
+        canvas.addEventListener('touchstart', pointerDown, {passive:false});
+        canvas.addEventListener('touchmove', pointerMove, {passive:false});
+        window.addEventListener('touchend', pointerUp, {passive:false});
+
+        // Core rendering
+        function scheduleRedraw(){ needsRedraw = true; if(rafId == null){ rafId = requestAnimationFrame(redrawAll); } }
+
+        function redrawAll(){
+            rafId = null; if(!needsRedraw) return; needsRedraw=false; ctx.clearRect(0,0,canvas.width/dpr, canvas.height/dpr);
+            if(debugEl && debugEl.checked) console.log('[Kaleido] redrawAll layers=', layers.length, 'counts=', layers.map(l=>l.strokes.length));
+            // Draw each stroke under current symmetry & smoothing
+            for(const layer of layers){ if(!layer.visible) continue; const sym = (typeof layer.sym === 'number') ? layer.sym : settings.symmetry; for(const stroke of layer.strokes){ drawStrokeKaleido(stroke, sym); } }
+        }
+
+        function smoothPoints(raw, smoothing){
+            if(raw.length<=2 || smoothing<=0) return raw.slice();
+            const out = [raw[0]];
+            let prev = {...raw[0]};
+            const a = 1 - smoothing; // fraction of movement we apply each step
+            for(let i=1;i<raw.length;i++){
+                prev.x = prev.x + (raw[i].x - prev.x) * a;
+                prev.y = prev.y + (raw[i].y - prev.y) * a;
+                out.push({x:prev.x, y:prev.y});
+            }
+            return out;
+        }
+
+    function drawStrokeKaleido(stroke, sym){
+            const pts = smoothPoints(stroke.points, settings.smoothing);
+            const angleStep = (Math.PI*2)/sym;
+            ctx.lineCap = ctx.lineJoin = 'round';
+            ctx.strokeStyle = stroke.color;
+            ctx.lineWidth = stroke.size;
+            if(debugEl && debugEl.checked){
+                console.log('[Kaleido] drawStrokeKaleido color,size,pts', stroke.color, stroke.size, pts.length);
+                if(pts.length) console.log('[Kaleido] firstPt', pts[0]);
+                // debug: draw a small rect in top-left so user can see canvas is painting
+                ctx.save(); ctx.fillStyle = '#0f0'; ctx.fillRect(6,6,6,6); ctx.restore();
+            }
+            if(pts.length < 2){
+                // Draw dot replicated around symmetry + mirror so a single click leaves a mark
+                const p0 = pts[0];
+                const r = Math.max(1, stroke.size/2);
+                for(let k=0;k<sym;k++){
+                    const ang = k*angleStep;
+                    const rp = rotatePoint(p0, ang);
+                    ctx.beginPath(); ctx.fillStyle = stroke.color; ctx.arc(rp.x, rp.y, r/2, 0, Math.PI*2); ctx.fill();
+                    const mp = mirrorAndRotatePoint(p0, ang);
+                    ctx.beginPath(); ctx.arc(mp.x, mp.y, r/2, 0, Math.PI*2); ctx.fill();
+                }
+                return;
+            }
+            // Draw multi-point stroke
+            for(let k=0;k<sym;k++){
+                const ang = k*angleStep;
+                ctx.beginPath();
+                for(let i=0;i<pts.length;i++){
+                    const rp = rotatePoint(pts[i], ang);
+                    if(i===0) ctx.moveTo(rp.x, rp.y); else ctx.lineTo(rp.x, rp.y);
+                }
+                ctx.stroke();
+                ctx.beginPath();
+                for(let i=0;i<pts.length;i++){
+                    const mp = mirrorAndRotatePoint(pts[i], ang);
+                    if(i===0) ctx.moveTo(mp.x, mp.y); else ctx.lineTo(mp.x, mp.y);
+                }
+                ctx.stroke();
+            }
+        }
+
+        function rotatePoint(p, angle){
+            const dx = p.x - center.x; const dy = p.y - center.y;
+            const ca = Math.cos(angle); const sa = Math.sin(angle);
+            return { x: center.x + dx*ca - dy*sa, y: center.y + dx*sa + dy*ca };
+        }
+        function mirrorAndRotatePoint(p, angle){
+            // Mirror across vertical line through center before rotation (simple approach)
+            const mirrored = { x: center.x - (p.x - center.x), y: p.y };
+            return rotatePoint(mirrored, angle);
+        }
+
+        // Guides (isometric grid + wedge lines @ theta=30°)
+        function drawGuides(){
+            const w = canvas.width/dpr, h = canvas.height/dpr; gctx.clearRect(0,0,w,h);
+            const activeLayer = layers[activeLayerIndex];
+            const sym = activeLayer && typeof activeLayer.sym === 'number' ? activeLayer.sym : settings.symmetry;
+            const theta = 30 * Math.PI/180; // base wedge
+            // radial wedge guide for first sector between 0 and theta (30°) or actual wedge size? Use base 30° wedge line & actual wedge.
+            gctx.save();
+            gctx.lineWidth = 1; gctx.strokeStyle = 'rgba(255,255,255,0.18)'; gctx.translate(center.x, center.y);
+            // All symmetry lines
+            for(let k=0;k<sym;k++){
+                const ang = k * (Math.PI*2/sym);
+                gctx.beginPath();
+                gctx.moveTo(0,0);
+                gctx.lineTo(Math.cos(ang)*w, Math.sin(ang)*w);
+                gctx.stroke();
+            }
+            // Base theta line (30°) highlight
+            gctx.strokeStyle = 'rgba(255,120,150,0.55)';
+            gctx.beginPath(); gctx.moveTo(0,0); gctx.lineTo(Math.cos(theta)*w, Math.sin(theta)*w); gctx.stroke();
+            gctx.restore();
+            // Isometric grid
+            drawIsoGrid(gctx, w, h, 50, theta);
+        }
+
+        function drawIsoGrid(g, w, h, spacing, theta){
+            g.save(); g.strokeStyle = 'var(--grid-color)'; g.lineWidth = 1; g.translate(center.x, center.y);
+            const cosT = Math.cos(theta), sinT = Math.sin(theta);
+            // Lines along +theta and -theta directions centered.
+            const maxR = Math.max(w,h);
+            for(let i=-Math.floor(maxR/spacing); i<=Math.floor(maxR/spacing); i++){
+                const off = i*spacing;
+                // direction +theta
+                g.beginPath();
+                g.moveTo(-maxR*cosT + off*sinT, -maxR*sinT - off*cosT);
+                g.lineTo(maxR*cosT + off*sinT, maxR*sinT - off*cosT);
+                g.stroke();
+                // direction -theta
+                g.beginPath();
+                g.moveTo(-maxR*cosT - off*sinT, maxR*sinT - off*cosT);
+                g.lineTo(maxR*cosT - off*sinT, -maxR*sinT - off*cosT);
+                g.stroke();
+            }
+            g.restore();
+        }
+
+    // Layer utilities
+    function ensureLayer(){ if(layers.length===0){ const baseSym = parseInt(symmetryEl.value,10); layers.push({ id:layerIdCounter++, name:'Layer 1', visible:true, strokes:[], sym: baseSym }); activeLayerIndex = 0; renderLayerList(); if(debugEl && debugEl.checked) console.log('[Kaleido] created initial layer with sym', baseSym); } }
+    function addLayer(name){ pushHistory(); const inheritSym = settings.symmetry; layers.push({ id:layerIdCounter++, name: name || `Layer ${layerIdCounter}`, visible:true, strokes:[], sym: inheritSym }); activeLayerIndex = layers.length-1; symmetryEl.value = inheritSym; symOut.textContent = inheritSym; renderLayerList(); scheduleRedraw(); drawGuides(); }
+    function deleteLayer(){ if(layers.length<=1) return; pushHistory(); layers.splice(activeLayerIndex,1); if(activeLayerIndex>=layers.length) activeLayerIndex = layers.length-1; renderLayerList(); scheduleRedraw(); }
+    function toggleLayer(){ const l = layers[activeLayerIndex]; if(!l) return; pushHistory(); l.visible=!l.visible; renderLayerList(); scheduleRedraw(); }
+    function moveLayer(dir){ const i=activeLayerIndex; const j=i+dir; if(j<0||j>=layers.length){return;} pushHistory(); const tmp=layers[i]; layers[i]=layers[j]; layers[j]=tmp; activeLayerIndex=j; renderLayerList(); scheduleRedraw(); }
+    addLayerBtn.addEventListener('click', ()=> addLayer());
+    delLayerBtn.addEventListener('click', deleteLayer);
+    toggleLayerBtn.addEventListener('click', toggleLayer);
+    layerUpBtn.addEventListener('click', ()=> moveLayer(1));
+    layerDownBtn.addEventListener('click', ()=> moveLayer(-1));
+    function renderLayerList(){ layerListEl.innerHTML=''; for(let i=layers.length-1;i>=0;i--){ const layer=layers[i]; if(typeof layer.sym !== 'number') layer.sym = parseInt(symmetryEl.value,10); const b=document.createElement('button'); b.type='button'; const visibleIcon=layer.visible?'👁️':'🚫'; b.textContent=`${visibleIcon} ${layer.name} [${layer.sym}]${i===activeLayerIndex?' *':''}`; if(i===activeLayerIndex) b.classList.add('active'); b.addEventListener('click',()=>{ activeLayerIndex=i; if(layers[activeLayerIndex]){ symmetryEl.value = layers[activeLayerIndex].sym; symOut.textContent = layers[activeLayerIndex].sym; drawGuides(); scheduleRedraw(); } renderLayerList(); }); b.addEventListener('dblclick',()=>{ const nn=prompt('Layer name:', layer.name); if(nn){ layer.name=nn; renderLayerList(); } }); layerListEl.appendChild(b);} }
+
+    // History (snapshot-based)
+    function snapshot(){ return { layers: JSON.parse(JSON.stringify(layers)), active: activeLayerIndex }; }
+    function restore(snap){ layers = JSON.parse(JSON.stringify(snap.layers)); activeLayerIndex = snap.active; renderLayerList(); scheduleRedraw(); }
+    function pushHistory(){ undoStack.push(snapshot()); if(undoStack.length>200) undoStack.shift(); redoStack.length=0; }
+    function undo(){ if(!undoStack.length) return; const current = snapshot(); const prev = undoStack.pop(); redoStack.push(current); restore(prev); }
+    function redo(){ if(!redoStack.length) return; const current = snapshot(); const next = redoStack.pop(); undoStack.push(current); restore(next); }
+
+    // SVG export
+    function exportSVG(){ const w=canvas.width/dpr, h=canvas.height/dpr; const cx=center.x, cy=center.y; const parts=[]; parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" stroke-linecap="round" stroke-linejoin="round" fill="none">`); for(const layer of layers){ if(!layer.visible) continue; const sym = (typeof layer.sym==='number') ? layer.sym : settings.symmetry; const angleStep=(Math.PI*2)/sym; parts.push(`<g data-layer="${escapeXml(layer.name)}" data-sym="${sym}">`); for(const stroke of layer.strokes){ const pts=smoothPoints(stroke.points, settings.smoothing); if(pts.length<2) continue; const d=pointsToPath(pts); for(let k=0;k<sym;k++){ const ang=k*angleStep; const deg=(ang*180/Math.PI).toFixed(4); parts.push(`<path d="${d}" stroke="${stroke.color}" stroke-width="${stroke.size}" transform="translate(${cx} ${cy}) rotate(${deg}) translate(${-cx} ${-cy})" />`); parts.push(`<path d="${d}" stroke="${stroke.color}" stroke-width="${stroke.size}" transform="translate(${cx} ${cy}) scale(-1,1) rotate(${deg}) translate(${-cx} ${-cy})" />`); } } parts.push('</g>'); } parts.push('</svg>'); const blob=new Blob([parts.join('\n')],{type:'image/svg+xml'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=`kaleidoscope-${Date.now()}.svg`; a.click(); setTimeout(()=>URL.revokeObjectURL(url),4000); }
+    function pointsToPath(pts){ let d=''; for(let i=0;i<pts.length;i++){ const p=pts[i]; d += (i?'L':'M') + p.x.toFixed(2) + ' ' + p.y.toFixed(2); } return d; }
+    function escapeXml(str){ return str.replace(/["&'<>]/g, c=> ({'"':'&quot;','&':'&amp;','\'':'&apos;','<':'&lt;','>':'&gt;'}[c])); }
+
+    // Init
+    ensureLayer();
+    pushHistory(); // baseline
+    renderLayerList();
+    drawGuides();
+    scheduleRedraw();
+    })();
+    </script>
+</body>
+</html>
